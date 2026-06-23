@@ -4,6 +4,7 @@ import type {
   LogEvent,
   MarketWatch,
   PlacedOrderRecord,
+  PnlSnapshot,
   PositionsSummary,
   RuntimeConfig,
   TimeStatus,
@@ -20,7 +21,7 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  control: (action: "start" | "stop" | "kill") =>
+  control: (action: "start" | "stop" | "kill" | "reset") =>
     jsonFetch<{ ok: boolean; status: EngineStatus }>("/api/control", {
       method: "POST",
       body: JSON.stringify({ action }),
@@ -41,6 +42,7 @@ export interface BotState {
   config: RuntimeConfig | null;
   watch: MarketWatch[];
   logs: LogEvent[];
+  pnl: PnlSnapshot | null;
 }
 
 const MAX_LOGS = 400;
@@ -54,6 +56,7 @@ export function useBot(): BotState & { setConfig: (c: RuntimeConfig) => void } {
     config: null,
     watch: [],
     logs: [],
+    pnl: null,
   });
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -85,6 +88,7 @@ export function useBot(): BotState & { setConfig: (c: RuntimeConfig) => void } {
             config: msg.config,
             watch: msg.watch ?? [],
             logs: (msg.logs ?? []).slice(-MAX_LOGS),
+            pnl: msg.pnl ?? null,
           }));
         } else if (msg.type === "status") {
           setState((s) => ({
@@ -92,6 +96,7 @@ export function useBot(): BotState & { setConfig: (c: RuntimeConfig) => void } {
             status: msg.status,
             time: msg.time,
             watch: msg.watch ?? s.watch,
+            pnl: msg.pnl ?? s.pnl,
           }));
         } else if (msg.type === "log") {
           setState((s) => ({ ...s, logs: [...s.logs, msg.entry].slice(-MAX_LOGS) }));

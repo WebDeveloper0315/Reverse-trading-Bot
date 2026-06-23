@@ -162,54 +162,28 @@ Most 7–10¢ bets go to zero. Edge comes from occasional reversals at high mult
 
 ## Control dashboard
 
-The bot runs as a single Node process that also serves a **local web dashboard**
-(bound to `127.0.0.1` only — never exposed to the network, because the process
-holds a signing key). From the dashboard you can:
+The bot is one Node process: a **Fastify + WebSocket** backend that also serves a
+**React (Vite)** dashboard, bound to `127.0.0.1` only — never exposed to the
+network, because the process holds a signing key. From the dashboard you can:
 
-- **Start / Stop / Kill switch** — arm the bot, pause it, or emergency-halt all
-  order posting. The bot does **not** auto-trade on boot; you arm it from the UI.
-- **Edit config live** — price ranges, USDC sizes, hedge on/off, poll interval,
-  window timing, daily spend cap, and the **Paper ⇄ Live** toggle — no restart.
-- **Positions & PnL** — pulled from the Polymarket Data API by your proxy wallet.
-- **Status feed + order history** — live event stream (important-only by default)
-  and a searchable list of every placed/failed order.
-- **Clock sync indicator** — shows the measured offset between this machine and
-  Polymarket's clock (see *Time sync* below).
-
-The console stays quiet on purpose: it prints only important status
-(`started` / `stopped` / `live order` / `error` / `kill`). Everything else streams
-to the dashboard over WebSocket.
-
-```bash
-npm run ui:build   # one-time: install + build the dashboard
-npm start          # starts engine + dashboard at http://127.0.0.1:4317
-```
-
-For live UI development with hot reload, run the backend and the Vite dev server
-in two terminals:
-
-```bash
-npm start          # backend on :4317
-npm run ui:dev     # dashboard on :5173 (proxies API/WS to :4317)
-```
-
----
-
-## What changed from the original bot
-
-The trading logic is the same reverse strategy; these correctness/robustness
-fixes were added alongside the UI:
-
-| Fix | What it does |
-|-----|--------------|
-| **Time sync** | Window timing no longer trusts the local clock. The bot measures an offset against Polymarket's HTTP `Date` header and uses corrected time for all window math. |
-| **Hedge guard** | The 90–95¢ hedge leg is only posted when the favorite's best ask is ≥ `HEDGE_MIN_FAVORITE_ASK` (default 0.85), so a balanced/early window can't fill a "hedge" at a coin-flip ~50¢. |
-| **No overlapping scans** | The poll loop is recursive (`setTimeout` after each tick) instead of `setInterval`, so slow ticks can't stack up. |
-| **Per-order isolation** | A single rejected order no longer aborts the rest of the tick; it's logged and retried next cycle. |
-| **Bounded memory** | Placed-key tracking is pruned once windows close, so it can't grow unbounded over long runs. |
-| **Daily spend cap** | `MAX_DAILY_SPEND_USDC` (0 = off) caps live USDC committed per UTC day. |
-
----
+- **Start / Stop / Reset / Kill** — arm the loop, pause it, clear session
+  counters & order history, or emergency-halt all order posting.
+- **Control & Configuration** — flip **Dry-run ⇄ Live**, set the betting
+  currency and bankroll (spend cap), choose order sizing (fixed amount or % of
+  bankroll), edit price ranges, hedge on/off, the hedge guard, poll interval,
+  window timing and markets — applied to the running bot instantly, no restart.
+- **Profit & Loss** — positions settle automatically ~1 min after each window
+  closes (winner pays $1/share); shows net realized PnL, return on stake, win
+  rate, staked vs returned, open exposure, best/worst and a per-window history.
+- **KPIs & live market books** — active markets, orders (cheap/hedge split),
+  capital deployed, potential payout, countdown timers and the underdog/favorite
+  books per window.
+- **Recent orders & Positions** — every placed/failed order, plus positions
+  pulled from the Polymarket Data API by your proxy wallet.
+- **Activity log** — live event stream over WebSocket; the terminal stays quiet
+  (it prints only started/stopped/live-order/error/kill).
+- **Clock-synced countdowns** — the UI anchors to Polymarket's server clock, so
+  countdowns are correct even if this machine's clock drifts.
 
 ## Requirements
 
@@ -222,9 +196,17 @@ fixes were added alongside the UI:
 cd reverse-bot
 nvm use            # Node 20.10+
 npm install
-npm run ui:build
+npm run ui:build   # one-time: install + build the dashboard
 cp .env.example .env
-npm start          # dry-run dashboard at http://127.0.0.1:4317
+npm start          # dry-run + dashboard at http://localhost:4317
+```
+
+For live UI development with hot reload, run the backend and the Vite dev server
+in two terminals:
+
+```bash
+npm start          # backend on :4317
+npm run ui:dev     # dashboard on :5173 (proxies API/WS to :4317)
 ```
 
 ### Go live on @odahoa
@@ -258,6 +240,11 @@ SIGNATURE_TYPE=2
 | `EXPENSIVE_BUY_MAX` | `0.95` | High end of hedge bids |
 | `EXPENSIVE_ORDER_USDC` | `50` | USDC per hedge limit order |
 | `HEDGE_MIN_FAVORITE_ASK` | `0.85` | Skip the hedge unless the favorite's ask is ≥ this |
+| `ORDER_SIZE_MODE` | `fixed` | `fixed` (use `*_ORDER_USDC`) or `percent` (of bankroll) |
+| `CHEAP_ORDER_PCT` | `1` | % of bankroll per cheap order (percent mode) |
+| `EXPENSIVE_ORDER_PCT` | `5` | % of bankroll per hedge order (percent mode) |
+| `BANKROLL_USDC` | `1000` | Initial money / cap on total USDC deployed (0 = no cap) |
+| `CURRENCY` | `USDC` | Display unit for all amounts |
 | `MAX_SHARES_PER_ORDER` | `90` | Max shares per order |
 
 ### Markets & timing
@@ -290,23 +277,25 @@ MINUTES_BEFORE_CLOSE_MAX=12
 
 ```
 reverse-bot/
-├── src/
-│   ├── index.ts           # wires engine + dashboard, important-only console
-│   ├── engine.ts          # scan loop, lifecycle, dedup, spend cap, history
-│   ├── server.ts          # Fastify REST + WebSocket, serves the dashboard
-│   ├── market-scanner.ts  # active 15m markets + books (corrected time)
-│   ├── strategy.ts        # underdog/favorite + limit prices + hedge guard
-│   ├── trader.ts          # CLOB order submission (lazy live client)
-│   ├── positions.ts       # positions & PnL from the Data API
-│   ├── time-sync.ts       # clock offset vs Polymarket
-│   ├── logger.ts          # level-gated console + event bus
+├── src/                    # Fastify + WebSocket backend
+│   ├── index.ts            # wires engine + server, important-only console
+│   ├── engine.ts           # scan loop, lifecycle, dedup, spend cap, history
+│   ├── server.ts           # Fastify REST + WebSocket, serves the built UI
+│   ├── market-scanner.ts   # active 15m markets + books (corrected time)
+│   ├── strategy.ts         # underdog/favorite + limit prices + hedge guard
+│   ├── trader.ts           # CLOB order submission (lazy live client)
+│   ├── positions.ts        # positions from the Data API
+│   ├── resolutions.ts      # window winners from Gamma (drives PnL settlement)
+│   ├── time-sync.ts        # clock offset vs Polymarket
+│   ├── logger.ts           # level-gated console + event bus
 │   ├── types.ts
 │   └── config.ts
-├── ui/                    # Vite + React control dashboard
+├── ui/                     # React (Vite) dashboard
 │   └── src/
 │       ├── App.tsx
-│       ├── api.ts         # REST + WebSocket client
-│       └── components/    # header, controls, config, watch, positions, logs
+│       ├── api.ts          # REST + WebSocket client
+│       ├── styles.css
+│       └── components/     # topbar, kpis, markets, orders, config, log, positions
 ├── .env.example
 └── package.json
 ```
@@ -316,8 +305,8 @@ reverse-bot/
 ## Commands
 
 ```bash
-npm start         # run engine + dashboard
-npm run dev       # run with hot reload (backend)
+npm start         # run backend + dashboard
+npm run dev       # backend with hot reload
 npm run build     # compile backend TypeScript
 npm run ui:build  # install + build the dashboard
 npm run ui:dev    # dashboard dev server with hot reload (proxies to backend)

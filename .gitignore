@@ -5,3 +5,9 @@ ui/dist/
 *.log
 boot.out
 boot.err
+
+
+.claude/
+
+refer/
+

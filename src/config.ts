@@ -46,7 +46,12 @@ export interface BotConfig {
   hedgeMinFavoriteAsk: number;
   cheapOrderUsdc: number;
   expensiveOrderUsdc: number;
+  orderSizeMode: "fixed" | "percent";
+  cheapOrderPct: number;
+  expensiveOrderPct: number;
   maxSharesPerOrder: number;
+  bankrollUsdc: number;
+  currency: string;
   minutesBeforeCloseMin: number;
   minutesBeforeCloseMax: number;
   maxDailySpendUsdc: number;
@@ -81,7 +86,13 @@ export function loadConfig(): BotConfig {
     hedgeMinFavoriteAsk: envNumber("HEDGE_MIN_FAVORITE_ASK", 0.85),
     cheapOrderUsdc: envNumber("CHEAP_ORDER_USDC", 10),
     expensiveOrderUsdc: envNumber("EXPENSIVE_ORDER_USDC", 50),
+    orderSizeMode:
+      envString("ORDER_SIZE_MODE", "fixed").toLowerCase() === "percent" ? "percent" : "fixed",
+    cheapOrderPct: envNumber("CHEAP_ORDER_PCT", 1),
+    expensiveOrderPct: envNumber("EXPENSIVE_ORDER_PCT", 5),
     maxSharesPerOrder: envNumber("MAX_SHARES_PER_ORDER", 90),
+    bankrollUsdc: envNumber("BANKROLL_USDC", 1000),
+    currency: envString("CURRENCY", "USDC").trim().toUpperCase().slice(0, 8),
     minutesBeforeCloseMin: envNumber("MINUTES_BEFORE_CLOSE_MIN", 0),
     minutesBeforeCloseMax: envNumber("MINUTES_BEFORE_CLOSE_MAX", 15),
     maxDailySpendUsdc: envNumber("MAX_DAILY_SPEND_USDC", 0),
@@ -113,7 +124,12 @@ export function toRuntimeConfig(config: BotConfig): RuntimeConfig {
     hedgeMinFavoriteAsk: config.hedgeMinFavoriteAsk,
     cheapOrderUsdc: config.cheapOrderUsdc,
     expensiveOrderUsdc: config.expensiveOrderUsdc,
+    orderSizeMode: config.orderSizeMode,
+    cheapOrderPct: config.cheapOrderPct,
+    expensiveOrderPct: config.expensiveOrderPct,
     maxSharesPerOrder: config.maxSharesPerOrder,
+    bankrollUsdc: config.bankrollUsdc,
+    currency: config.currency,
     minutesBeforeCloseMin: config.minutesBeforeCloseMin,
     minutesBeforeCloseMax: config.minutesBeforeCloseMax,
     dryRun: config.dryRun,
@@ -160,6 +176,13 @@ export function normalizeRuntimeConfig(
   if (next.maxDailySpendUsdc < 0) {
     throw new Error("maxDailySpendUsdc cannot be negative");
   }
+  if (next.bankrollUsdc < 0) {
+    throw new Error("bankrollUsdc cannot be negative");
+  }
+  next.cheapOrderPct = Math.max(0, Math.min(100, next.cheapOrderPct));
+  next.expensiveOrderPct = Math.max(0, Math.min(100, next.expensiveOrderPct));
+  next.orderSizeMode = next.orderSizeMode === "percent" ? "percent" : "fixed";
+  next.currency = String(next.currency || "USDC").trim().toUpperCase().slice(0, 8) || "USDC";
   if (!Array.isArray(next.marketSlugPrefixes) || next.marketSlugPrefixes.length === 0) {
     throw new Error("marketSlugPrefixes must list at least one prefix");
   }

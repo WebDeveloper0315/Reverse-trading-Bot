@@ -3,8 +3,7 @@
  *
  * Two destinations:
  *   1. Console — only "important" events (started / stopped / live order / error
- *      / kill). Routine chatter ("watching market") is suppressed so the
- *      terminal stays readable.
+ *      / kill). Routine chatter is suppressed so the terminal stays readable.
  *   2. Event bus — every event is emitted for the UI (WebSocket) and kept in a
  *      bounded ring buffer so a freshly-opened dashboard can backfill history.
  */

@@ -4,10 +4,9 @@
  * Window timing for the 15-minute markets is derived from a unix timestamp
  * embedded in the market slug and compared against "now". If the local system
  * clock drifts even a few seconds, near a window boundary the bot can trade the
- * wrong window or miss it entirely. To avoid trusting the local clock we read
- * the `Date` header that Polymarket returns on every HTTP response and keep a
- * rolling offset (serverTime - localTime). All window math uses `now()` from
- * here instead of `Date.now()`.
+ * wrong window or miss it. To avoid trusting the local clock we read the `Date`
+ * header that Polymarket returns on every HTTP response and keep a rolling
+ * offset (serverTime - localTime). All window math uses `now()` from here.
  */
 
 export interface TimeSyncStatus {
@@ -56,9 +55,8 @@ export class TimeSync {
   }
 
   /**
-   * Measure the offset against the server `Date` header. Uses the request
-   * round-trip time to place the server timestamp at the midpoint of the call,
-   * which keeps the estimate accurate to roughly half the RTT.
+   * Measure the offset against the server `Date` header, placing the server
+   * timestamp at the midpoint of the round trip (accurate to ~half the RTT).
    */
   async sync(): Promise<TimeSyncStatus> {
     const started = Date.now();
@@ -66,23 +64,19 @@ export class TimeSync {
       const response = await fetch(new URL("/", this.host), { method: "HEAD" });
       const finished = Date.now();
       const dateHeader = response.headers.get("date");
-      if (!dateHeader) {
-        // Server gave no Date header; keep prior offset but mark unsynced.
-        return this.status();
-      }
+      if (!dateHeader) return this.status();
 
       const serverMs = new Date(dateHeader).getTime();
       if (Number.isNaN(serverMs)) return this.status();
 
       const rtt = finished - started;
-      // Assume the server stamped the header at the midpoint of the round trip.
       const localMidpoint = started + rtt / 2;
       this.offsetMs = serverMs - localMidpoint;
       this.lastRttMs = rtt;
       this.lastSyncedAt = finished;
       this.synced = true;
     } catch {
-      // Network hiccup — retain the last good offset rather than reverting to 0.
+      // Keep the last good offset on a network hiccup.
     }
     return this.status();
   }

@@ -61,6 +61,9 @@ export async function startServer(
       case "kill":
         engine.kill();
         break;
+      case "reset":
+        engine.reset();
+        break;
       default:
         reply.code(400);
         return { ok: false, error: `Unknown action: ${action}` };
@@ -68,10 +71,11 @@ export async function startServer(
     return { ok: true, status: engine.status() };
   });
 
-  app.get("/api/positions", async () => engine.positions());
+  app.get("/api/positions", async () => engine.positions_());
   app.get("/api/history", async () => engine.recentOrders());
   app.get("/api/watch", async () => engine.watch());
   app.get("/api/logs", async () => logger.history());
+  app.get("/api/pnl", async () => engine.pnlSnapshot());
 
   // ----- WebSocket: live log stream + status heartbeat ---------------------
 
@@ -94,6 +98,7 @@ export async function startServer(
       config: engine.getRuntime(),
       watch: engine.watch(),
       logs: logger.history(),
+      pnl: engine.pnlSnapshot(),
     });
 
     const onLog = (entry: LogEvent) => safeSend({ type: "log", entry });
@@ -105,6 +110,7 @@ export async function startServer(
         status: engine.status(),
         time: engine.timeStatus(),
         watch: engine.watch(),
+        pnl: engine.pnlSnapshot(),
       });
     }, 1000);
 

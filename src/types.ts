@@ -6,6 +6,7 @@ export interface GammaMarket {
   slug: string;
   clobTokenIds: string;
   outcomes: string;
+  outcomePrices?: string;
   negRisk: boolean;
   orderPriceMinTickSize: number;
   active: boolean;
@@ -65,7 +66,15 @@ export interface RuntimeConfig {
   hedgeMinFavoriteAsk: number;
   cheapOrderUsdc: number;
   expensiveOrderUsdc: number;
+  /** "fixed" uses the *OrderUsdc amounts; "percent" sizes each as % of bankroll. */
+  orderSizeMode: "fixed" | "percent";
+  cheapOrderPct: number;
+  expensiveOrderPct: number;
   maxSharesPerOrder: number;
+  /** Initial money / hard cap on total USDC deployed this session (0 = no cap). */
+  bankrollUsdc: number;
+  /** Display unit shown for every amount (USDC, USDT, …). */
+  currency: string;
   minutesBeforeCloseMin: number;
   minutesBeforeCloseMax: number;
   dryRun: boolean;
@@ -99,16 +108,77 @@ export interface EngineStatus {
   activeMarkets: number;
   ordersPlaced: number;
   ordersFailed: number;
+  cheapOrders: number;
+  hedgeOrders: number;
+  usdcDeployed: number;
+  potentialPayout: number;
+  netPnlUsdc: number;
+  totalReturnedUsdc: number;
+  openExposureUsdc: number;
+  openPotentialPayout: number;
+  /** Revolving available balance; -1 means no bankroll cap is set. */
+  bankrollRemainingUsdc: number;
   spentTodayUsdc: number;
   trackedKeys: number;
   serverTime: number;
+}
+
+export interface SettledLeg {
+  outcome: string;
+  kind: "cheap" | "expensive";
+  shares: number;
+  cost: number;
+  won: boolean;
+  payout: number;
+  pnl: number;
+}
+
+export interface SettledWindow {
+  at: number;
+  slug: string;
+  title: string;
+  asset: string;
+  winningOutcome: string;
+  legs: SettledLeg[];
+  staked: number;
+  returned: number;
+  net: number;
+}
+
+export interface PnlView {
+  netPnl: number;
+  realizedReturnPct: number;
+  wins: number;
+  losses: number;
+  winRate: number;
+  totalStaked: number;
+  totalReturned: number;
+  settledWindowsCount: number;
+  openStaked: number;
+  openLegs: number;
+  openWindows: number;
+  best: number;
+  worst: number;
+}
+
+export interface PnlPoint {
+  t: number;
+  net: number;
+}
+
+export interface PnlSnapshot {
+  pnl: PnlView;
+  settledWindows: SettledWindow[];
+  pnlTimeline: PnlPoint[];
 }
 
 export interface MarketWatch {
   title: string;
   slug: string;
   minutesLeft: number;
-  books: Array<{ outcome: string; bestBid: number | null; bestAsk: number | null }>;
+  windowStart: number;
+  windowEnd: number;
+  books: Array<{ outcome: string; bestBid: number | null; bestAsk: number | null; role: "underdog" | "favorite" | null }>;
 }
 
 export interface Position {

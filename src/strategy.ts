@@ -6,6 +6,15 @@ function computeSize(usdcBudget: number, price: number, maxShares: number): numb
   return Math.max(1, Math.floor(capped * 100) / 100);
 }
 
+/** USDC budget for a single order: a fixed amount, or a % of the bankroll. */
+function orderBudget(config: RuntimeConfig, kind: "cheap" | "expensive"): number {
+  if (config.orderSizeMode === "percent") {
+    const pct = kind === "cheap" ? config.cheapOrderPct : config.expensiveOrderPct;
+    return config.bankrollUsdc * (Math.max(0, pct) / 100);
+  }
+  return kind === "cheap" ? config.cheapOrderUsdc : config.expensiveOrderUsdc;
+}
+
 function cheapLimitPrices(config: RuntimeConfig): number[] {
   const prices: number[] = [];
   for (let p = config.cheapBuyMin; p <= config.cheapBuyMax + 0.0001; p += 0.01) {
@@ -22,7 +31,7 @@ function expensiveLimitPrices(config: RuntimeConfig): number[] {
   return prices;
 }
 
-function pickReverseToken(books: TokenBook[]): TokenBook | null {
+export function pickReverseToken(books: TokenBook[]): TokenBook | null {
   const withAsk = books.filter((book) => book.bestAsk !== null);
   if (withAsk.length === 0) return null;
 
@@ -30,6 +39,11 @@ function pickReverseToken(books: TokenBook[]): TokenBook | null {
   return withAsk.reduce((cheapest, book) =>
     (book.bestAsk ?? 1) < (cheapest.bestAsk ?? 1) ? book : cheapest,
   );
+}
+
+export function pickFavoriteToken(books: TokenBook[], reverse: TokenBook | null): TokenBook | null {
+  if (!reverse) return null;
+  return books.find((book) => book.tokenId !== reverse.tokenId && book.bestAsk !== null) ?? null;
 }
 
 function buildOpportunity(
@@ -77,7 +91,7 @@ export function findOpportunities(
         event,
         reverseToken,
         price,
-        config.cheapOrderUsdc,
+        orderBudget(config, "cheap"),
         config.maxSharesPerOrder,
         tickSize,
       ),
@@ -86,9 +100,7 @@ export function findOpportunities(
 
   if (!config.enableExpensiveHedge) return opportunities;
 
-  const favoriteToken = books.find(
-    (book) => book.tokenId !== reverseToken.tokenId && book.bestAsk !== null,
-  );
+  const favoriteToken = pickFavoriteToken(books, reverseToken);
   if (!favoriteToken) return opportunities;
 
   // Hedge guard: a BUY limit at 0.95 fills immediately at the ask, so if the
@@ -106,7 +118,7 @@ export function findOpportunities(
         event,
         favoriteToken,
         price,
-        config.expensiveOrderUsdc,
+        orderBudget(config, "expensive"),
         config.maxSharesPerOrder,
         tickSize,
       ),
